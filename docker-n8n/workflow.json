@@ -1,0 +1,784 @@
+{
+  "name": "Line 記帳小幫手 v3",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "line-webhook",
+        "options": {}
+      },
+      "id": "93202d2f-7236-45c2-90b6-9fd4215952da",
+      "name": "Line Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        464,
+        160
+      ],
+      "webhookId": "line-accounting-bot"
+    },
+    {
+      "parameters": {
+        "jsCode": "const event = $input.first().json.body.events[0];\nif (!event || event.type !== 'message' || event.message.type !== 'text') return [];\nconst messageText = event.message.text;\nconst replyToken = event.replyToken;\nconst userId = event.source.userId;\nconst now = new Date();\nconst todayTW = now.toLocaleDateString('zh-TW', {timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).replace(/\\//g,'-');\nconst prompt = `你是一個專業的理財記帳助手。請分析使用者輸入，只輸出 JSON，不要有任何多餘文字或 markdown。\n輸出格式：\n{\"intent\":\"record\"|\"query\"|\"chat\"|\"missing_amount\",\"data\":{\"item\":\"品項\",\"amount\":數字或null,\"category\":\"食/衣/住/行/育/樂/其他\",\"date\":\"YYYY-MM-DD\",\"notes\":\"備註\"},\"query_keywords\":\"查詢關鍵字\",\"chat_reply\":\"友善回覆\"}\n規則：要記帳但沒金額→missing_amount；詢問統計→query；閒聊→chat；有金額記帳→record\n今天日期：${todayTW}\n使用者輸入：${messageText}`;\nreturn [{json:{replyToken,userId,messageText,today:todayTW,requestBody:{contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0.1}}}}];"
+      },
+      "id": "11fa8112-791b-47c8-b81e-ef9552da88d8",
+      "name": "準備請求",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite-preview:generateContent?key=AIzaSyDSPLRBaThJfPPJB8Uz9hKPBONIV8RLTGI",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {}
+      },
+      "id": "6eb69e49-db0a-4395-9f67-71d3ff8ff592",
+      "name": "Gemini 意圖識別",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        912,
+        160
+      ],
+      "retryOnFail": true,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.candidates[0].content.parts[0].text;\nconst prev = $('準備請求').first().json;\nlet parsed;\ntry { parsed = JSON.parse(raw.replace(/```json\\s*/g,'').replace(/```\\s*/g,'').trim()); }\ncatch(e) { parsed = {intent:'chat',data:{},query_keywords:'',chat_reply:'抱歉我剛才有點當機了，可以再說一次嗎？😅'}; }\nreturn [{json:{intent:parsed.intent||'chat',item:(parsed.data&&parsed.data.item)||'',amount:(parsed.data&&parsed.data.amount)||null,category:(parsed.data&&parsed.data.category)||'其他',date:(parsed.data&&parsed.data.date)||prev.today,notes:(parsed.data&&parsed.data.notes)||'',query_keywords:parsed.query_keywords||'',chat_reply:parsed.chat_reply||'',replyToken:prev.replyToken,userId:prev.userId,today:prev.today}}];"
+      },
+      "id": "ec3f5c23-5e8d-46c2-9859-919cb164206d",
+      "name": "解析 Gemini 結果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.intent }}",
+        "rules": {
+          "rules": [
+            {
+              "value2": "record"
+            },
+            {
+              "value2": "query"
+            },
+            {
+              "value2": "chat"
+            },
+            {
+              "value2": "missing_amount"
+            }
+          ]
+        },
+        "fallbackOutput": 2
+      },
+      "id": "1491ba22-0c80-4b8a-8537-b10aff8e04e2",
+      "name": "分流意圖",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_iMWtL5F6zlS3VAQIDtQHcEGuyKilC1Pfm2HOG9qAlM",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "工作表1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "日期": "={{ $json.date }}",
+            "品項": "={{ $json.item }}",
+            "分類": "={{ $json.category }}",
+            "金額": "={{ $json.amount }}",
+            "備註": "={{ $json.notes }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "日期",
+              "displayName": "日期",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "品項",
+              "displayName": "品項",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "分類",
+              "displayName": "分類",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "金額",
+              "displayName": "金額",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "備註",
+              "displayName": "備註",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "140513f6-6b8c-41f7-bb7d-545b09e326a9",
+      "name": "寫入 Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1568,
+        -64
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0JCUrrNTGnhfOFvr",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('解析 Gemini 結果').first().json;\nreturn [{json:{replyToken:d.replyToken,reply_text:`✅ 記帳成功！\\n\\n📅 日期：${d.date}\\n🛒 品項：${d.item}\\n💰 金額：${d.amount} 元\\n🏷️ 分類：${d.category}\\n📝 備註：${d.notes||'無'}\\n\\n繼續記帳讓我幫你分析花費趨勢吧！`}}];"
+      },
+      "id": "0284cd5d-29db-4d99-8619-24e996ea7bf9",
+      "name": "記帳成功回覆",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_iMWtL5F6zlS3VAQIDtQHcEGuyKilC1Pfm2HOG9qAlM",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "工作表1",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "8f26e274-53fd-4ec3-bcdb-a14c594a3f43",
+      "name": "讀取所有記帳",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1568,
+        160
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0JCUrrNTGnhfOFvr",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const allItems = $input.all().map(i=>i.json);\nconst parsed = $('解析 Gemini 結果').first().json;\nconst prompt = `你是使用者的專屬理財小幫手，語氣像朋友一樣親切有溫度。\\n以下是完整記帳資料：\\n${JSON.stringify(allItems)}\\n今天日期：${parsed.today}\\n使用者問題：${parsed.query_keywords}\\n請回答並做到：1.若問這週/本週，主動跟上週比較差異和原因。2.若問本月，跟上月比較。3.列花費前3名（加emoji）。4.給一句理財建議。5.無資料時說「這段時間還沒記帳喔！😄」請用繁體中文，口語親切。`;\nreturn [{json:{replyToken:parsed.replyToken,requestBody:{contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:0.7}}}}];"
+      },
+      "id": "b6d723b1-2ecc-48d4-963b-1d68cfc475cc",
+      "name": "組建查詢請求",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite-preview:generateContent?key=AIzaSyDSPLRBaThJfPPJB8Uz9hKPBONIV8RLTGI",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {}
+      },
+      "id": "ff63c094-b214-41d4-a454-fbafe4df1afb",
+      "name": "Gemini 查詢分析",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        2016,
+        160
+      ],
+      "retryOnFail": true,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $input.first().json.candidates[0].content.parts[0].text;\nconst replyToken = $('組建查詢請求').first().json.replyToken;\nreturn [{json:{replyToken,reply_text:text}}];"
+      },
+      "id": "b8e4d40f-aafb-4648-9cc1-b7751c13e591",
+      "name": "整理查詢回覆",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn [{json:{replyToken:d.replyToken,reply_text:d.chat_reply}}];"
+      },
+      "id": "0f0fdae2-fa69-4206-b60f-d462d5db847c",
+      "name": "閒聊回覆",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.line.me/v2/bot/message/reply",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.LINE_ACCESS_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({replyToken:$json.replyToken,messages:[{type:'text',text:$json.reply_text}]}) }}",
+        "options": {}
+      },
+      "id": "96b85670-9888-44b2-8af2-2c0fd82658fb",
+      "name": "Line 回覆訊息",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        2480,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 1 * * *"
+            }
+          ]
+        }
+      },
+      "id": "cc809def-c183-414f-9f2d-6f61cd4692ba",
+      "name": "每日 9am 觸發",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        464,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_iMWtL5F6zlS3VAQIDtQHcEGuyKilC1Pfm2HOG9qAlM",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "工作表1",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "6ff6b8d5-51ac-4563-88ee-880ad5438da2",
+      "name": "讀取記帳(日報)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        688,
+        640
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0JCUrrNTGnhfOFvr",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const allItems = $input.all().map(i=>i.json);\nconst now = new Date();\nconst fmt = d => d.toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).replace(/\\//g,'-');\nconst todayStr = fmt(now);\nconst yesterdayStr = fmt(new Date(now.getTime()-86400000));\nconst userId = 'Uaa39ffc29df1b4d3b19af7fb3062c731';\nconst prompt = `你是使用者的理財小幫手。以下是所有記帳資料：\\n${JSON.stringify(allItems)}\\n今天：${todayStr}，昨天：${yesterdayStr}\\n請生成昨天（${yesterdayStr}）的花費日報，格式：\\n📊 昨日花費報告 | ${yesterdayStr}\\n─────────────\\n💰 總花費：XXX 元\\n\\n明細：\\n（每筆 → 🛒 品項｜分類｜金額）\\n\\n🏷️ 分類統計：\\n（各分類加總）\\n\\n💡 今日提醒：（一句理財建議）\\n\\n若昨天無記錄，回覆「昨天沒有消費記錄，省很大！💪」\\n請用繁體中文口語。`;\nreturn [{json:{userId,requestBody:{contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:0.7}}}}];"
+      },
+      "id": "7a22c22c-6d0a-4cec-be0f-33816a50402a",
+      "name": "組建日報請求",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite-preview:generateContent?key=AIzaSyDSPLRBaThJfPPJB8Uz9hKPBONIV8RLTGI",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {}
+      },
+      "id": "c6e4f07a-bd81-400b-97bc-b72af9012e77",
+      "name": "Gemini 生成日報",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1120,
+        640
+      ],
+      "retryOnFail": true,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.line.me/v2/bot/message/push",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.LINE_ACCESS_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({to:$('組建日報請求').first().json.userId,messages:[{type:'text',text:$json.candidates[0].content.parts[0].text}]}) }}",
+        "options": {}
+      },
+      "id": "2234919f-4ac2-4819-ba95-310d381a89f9",
+      "name": "Line 推播日報",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1344,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 1 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "c0052479-33bc-4976-b3ac-3d2729467ef9",
+      "name": "每週一 9am 觸發",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        464,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1_iMWtL5F6zlS3VAQIDtQHcEGuyKilC1Pfm2HOG9qAlM",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "工作表1",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "7a6250be-fd8b-4121-a0aa-d505ecee68c9",
+      "name": "讀取記帳(週報)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        688,
+        928
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0JCUrrNTGnhfOFvr",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const allItems = $input.all().map(i=>i.json);\nconst now = new Date();\nconst fmt = d => d.toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).replace(/\\//g,'-');\nconst todayStr = fmt(now);\nconst dow = now.getDay();\nconst daysToLastMon = dow===0?6:dow+6;\nconst lastMon = new Date(now.getTime()-daysToLastMon*86400000);\nconst lastSun = new Date(lastMon.getTime()+6*86400000);\nconst prevMon = new Date(lastMon.getTime()-7*86400000);\nconst prevSun = new Date(lastMon.getTime()-86400000);\nconst weekStart=fmt(lastMon),weekEnd=fmt(lastSun),prevStart=fmt(prevMon),prevEnd=fmt(prevSun);\nconst userId = 'Uaa39ffc29df1b4d3b19af7fb3062c731';\nconst prompt = `你是使用者的理財小幫手。以下是所有記帳資料：\\n${JSON.stringify(allItems)}\\n今天：${todayStr}\\n上週範圍：${weekStart}至${weekEnd}，前週範圍：${prevStart}至${prevEnd}\\n請生成上週花費週報，格式：\\n📅 上週花費週報 | ${weekStart} ~ ${weekEnd}\\n─────────────\\n💰 本週總花費：XXX 元\\n📈 與前週比較：多/少花了 XXX 元（+/-X%）\\n\\n🏆 花費前3名：\\n1. emoji 品項｜金額\\n2. emoji 品項｜金額\\n3. emoji 品項｜金額\\n\\n🏷️ 分類分析：\\n（各分類金額及佔比）\\n\\n💡 本週理財洞察：（2-3句分析建議）\\n\\n若上週無記錄，回覆「上週沒有任何消費記錄，趕快開始記帳吧！😄」\\n請用繁體中文口語，像朋友聊天。`;\nreturn [{json:{userId,requestBody:{contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:0.7}}}}];"
+      },
+      "id": "e6a44aea-b0ad-41c4-9b6b-da10e98c0fc3",
+      "name": "組建週報請求",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite-preview:generateContent?key=AIzaSyDSPLRBaThJfPPJB8Uz9hKPBONIV8RLTGI",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {}
+      },
+      "id": "50267234-3566-4b9b-9784-75dcae35574b",
+      "name": "Gemini 生成週報",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1120,
+        928
+      ],
+      "retryOnFail": true,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.line.me/v2/bot/message/push",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.LINE_ACCESS_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({to:$('組建週報請求').first().json.userId,messages:[{type:'text',text:$json.candidates[0].content.parts[0].text}]}) }}",
+        "options": {}
+      },
+      "id": "9c6ebf51-afff-49a2-9b51-fb9cbbbee0f2",
+      "name": "Line 推播週報",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1344,
+        928
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Line Webhook": {
+      "main": [
+        [
+          {
+            "node": "準備請求",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "準備請求": {
+      "main": [
+        [
+          {
+            "node": "Gemini 意圖識別",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini 意圖識別": {
+      "main": [
+        [
+          {
+            "node": "解析 Gemini 結果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "解析 Gemini 結果": {
+      "main": [
+        [
+          {
+            "node": "分流意圖",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "分流意圖": {
+      "main": [
+        [
+          {
+            "node": "寫入 Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "讀取所有記帳",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "閒聊回覆",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "寫入 Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "記帳成功回覆",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "記帳成功回覆": {
+      "main": [
+        [
+          {
+            "node": "Line 回覆訊息",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "讀取所有記帳": {
+      "main": [
+        [
+          {
+            "node": "組建查詢請求",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "組建查詢請求": {
+      "main": [
+        [
+          {
+            "node": "Gemini 查詢分析",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini 查詢分析": {
+      "main": [
+        [
+          {
+            "node": "整理查詢回覆",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "整理查詢回覆": {
+      "main": [
+        [
+          {
+            "node": "Line 回覆訊息",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "閒聊回覆": {
+      "main": [
+        [
+          {
+            "node": "Line 回覆訊息",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "每日 9am 觸發": {
+      "main": [
+        [
+          {
+            "node": "讀取記帳(日報)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "讀取記帳(日報)": {
+      "main": [
+        [
+          {
+            "node": "組建日報請求",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "組建日報請求": {
+      "main": [
+        [
+          {
+            "node": "Gemini 生成日報",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini 生成日報": {
+      "main": [
+        [
+          {
+            "node": "Line 推播日報",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "每週一 9am 觸發": {
+      "main": [
+        [
+          {
+            "node": "讀取記帳(週報)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "讀取記帳(週報)": {
+      "main": [
+        [
+          {
+            "node": "組建週報請求",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "組建週報請求": {
+      "main": [
+        [
+          {
+            "node": "Gemini 生成週報",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini 生成週報": {
+      "main": [
+        [
+          {
+            "node": "Line 推播週報",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "33bc1c0d-a4b2-41cf-80b7-567de322f830",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2a2f6501993e924c77167fdfc483461432570b6d975a21453cc4fb75e22c8c5f"
+  },
+  "id": "7y2pz0UHRiCXFiKM",
+  "tags": []
+}

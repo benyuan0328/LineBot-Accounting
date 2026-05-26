@@ -1,0 +1,22 @@
+# Environment variables and local credentials
+.env
+.env.*
+!.env.example
+google-credentials.json
+docker-n8n/google-credentials.json
+*.key
+*.pem
+*.p12
+
+# macOS
+.DS_Store
+
+# Local tunnels / binaries
+ngrok
+cloudflared
+
+# Dependencies and caches
+node_modules/
+__pycache__/
+*.py[cod]
+.n8n/

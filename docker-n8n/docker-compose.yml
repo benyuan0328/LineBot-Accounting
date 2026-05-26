@@ -1,0 +1,27 @@
+version: '3.8'
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n
+    restart: always
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_HOST=0.0.0.0
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - NODE_ENV=production
+      # 為了讓 Line Webhook 能打到，請設定 Ngrok 或 Cloudflare Tunnel 網址
+      - WEBHOOK_URL=${WEBHOOK_URL:-https://your-ngrok-domain.ngrok.app}
+      - GENERIC_TIMEZONE=Asia/Taipei
+      - TZ=Asia/Taipei
+      # (可選) 直接在環境變數注入 API Key
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - LINE_ACCESS_TOKEN=${LINE_ACCESS_TOKEN}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      # 若使用 Google Service Account，請將 JSON 放在同一層資料夾
+      - ./google-credentials.json:/home/node/google-credentials.json:ro
+
+volumes:
+  n8n_data:
